@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>Pip Ask</title>
+<style>
+:root{--ink:#3a2a1c;--felt:#1a7a6b;--cream:#fff8e6}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:var(--cream);color:var(--ink);min-height:100vh;display:flex;justify-content:center}
+main{width:100%;max-width:480px;padding:28px 20px 40px;text-align:center}
+.pip{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 50% 40%,#fff3cf,#f8d9a0);display:flex;align-items:center;justify-content:center;margin:0 auto 12px;font-size:64px}
+h1{font-size:1.6rem;margin:.2rem 0 .3rem}.sub{color:#6b5642;margin:0 0 18px}
+textarea{width:100%;min-height:150px;border:2px solid #e8d5b0;border-radius:18px;padding:16px;font:inherit;font-size:1.1rem;background:#fff;color:var(--ink);resize:vertical}
+textarea:focus{outline:none;border-color:var(--felt)}
+.row{display:flex;justify-content:space-between;align-items:center;margin:6px 4px 14px;font-size:.85rem;color:#6b5642}
+button{width:100%;border:0;border-radius:16px;background:var(--felt);color:#fff;font:inherit;font-weight:700;font-size:1.1rem;padding:15px;cursor:pointer}
+button:disabled{opacity:.45;cursor:default}
+.msg{margin:14px 0;padding:12px 14px;border-radius:14px;background:#fff;border:1px solid #e8d5b0;font-size:.95rem}
+.err{border-color:#d0604a;color:#8a2c1b}
+.rules{margin-top:22px;font-size:.8rem;color:#6b5642;line-height:1.5}
+a{color:var(--felt)}.hp{position:absolute;left:-9999px;opacity:0}
+</style></head><body><main>
+<div class="pip" aria-hidden="true">🦔</div>
+<h1 id="title"></h1><p class="sub" id="sub"></p>
+<div id="form" hidden>
+  <textarea id="q" maxlength="280" aria-label="question"></textarea>
+  <input class="hp" id="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+  <div class="row"><span id="anon"></span><span id="count">0/280</span></div>
+  <button id="send" disabled></button>
+</div>
+<div id="msg" class="msg" hidden></div>
+<div id="done" hidden>
+  <p id="doneText"></p>
+  <p><a id="getApp" href="#" hidden></a></p>
+</div>
+<p class="rules" id="rules"></p>
+<script src="wordlist.js"></script><script src="filter.js"></script><script src="config.js"></script>
+<script>
+(function(){
+  var es = /^es/i.test(navigator.language || "");
+  var T = es ? {
+    ask:"Hazle una pregunta anónima a ", subtitle:"Tu nombre no se guarda ni se muestra. Sé amable.", ph:"Escribe tu pregunta…", anon:"Anónimo", send:"Enviar", sending:"Enviando…",
+    done:"¡Enviada! Pip se la lleva. Puedes mandar otra.", another:"Mandar otra", getapp:"Consigue tu propio enlace con Pip Ask",
+    rules:"Las preguntas con insultos, amenazas, contenido sexual, enlaces o datos de contacto se bloquean antes de enviarse y también en la app de quien las recibe. Cualquier pregunta puede reportarse y quien la envía puede ser bloqueado. Al enviar aceptas los <a href='terms.html'>términos</a> y la <a href='privacy.html'>privacidad</a>. Contacto: <a href='mailto:laleshootingart@gmail.com'>laleshootingart@gmail.com</a>. Para mayores de 13 años.",
+    unknown:"Este enlace no existe o ya no está activo.", unavailable:"El servicio no está disponible ahora. Inténtalo más tarde.", rate:"Vas muy rápido. Espera un momento e inténtalo de nuevo.", fail:"No se pudo enviar. Inténtalo de nuevo.",
+    r:{empty:"Escribe algo primero.",tooLong:"Máximo 280 caracteres.",link:"No se permiten enlaces.",contact:"No se permiten datos de contacto ni usuarios de otras redes.",_:"Esa pregunta no se puede enviar: tiene palabras que ofenden o amenazan. Cámbiala y vuelve a intentarlo."}
+  } : {
+    ask:"Ask an anonymous question to ", subtitle:"Your name is not stored or shown. Be kind.", ph:"Type your question…", anon:"Anonymous", send:"Send", sending:"Sending…",
+    done:"Sent! Pip is delivering it. You can send another.", another:"Send another", getapp:"Get your own link with Pip Ask",
+    rules:"Questions with insults, threats, sexual content, links or contact details are blocked before sending and again in the receiver's app. Any question can be reported and its sender blocked. By sending you accept the <a href='terms.html'>terms</a> and the <a href='privacy.html'>privacy policy</a>. Contact: <a href='mailto:laleshootingart@gmail.com'>laleshootingart@gmail.com</a>. Ages 13 and up.",
+    unknown:"This link doesn't exist or is no longer active.", unavailable:"The service is unavailable right now. Try again later.", rate:"You're going too fast. Wait a moment and try again.", fail:"Couldn't send. Try again.",
+    r:{empty:"Write something first.",tooLong:"280 characters max.",link:"Links are not allowed.",contact:"Contact details and other social handles are not allowed.",_:"That question can't be sent: it has words that offend or threaten. Change it and try again."}
+  };
+  var $ = function(id){return document.getElementById(id)};
+  var handle = (new URLSearchParams(location.search).get("u") || "").toLowerCase();
+  var cfg = window.PIP_CONFIG || {};
+  $("sub").textContent = T.subtitle; $("q").placeholder = T.ph; $("anon").textContent = "🔒 " + T.anon; $("send").textContent = T.send; $("rules").innerHTML = T.rules;
+  document.documentElement.lang = es ? "es" : "en";
+  function show(text, isErr){ var m=$("msg"); m.textContent=text; m.className="msg"+(isErr?" err":""); m.hidden=!text; }
+  async function rpc(name, body){
+    var r = await fetch(cfg.url + "/rest/v1/rpc/" + name, {method:"POST", headers:{"apikey":cfg.anonKey,"Authorization":"Bearer "+cfg.anonKey,"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    var t = await r.text(); var j = null; try { j = JSON.parse(t) } catch(e){}
+    if (!r.ok) { var e = new Error((j && j.message) || "http " + r.status); e.status = r.status; throw e; }
+    return j;
+  }
+  function validate(){
+    var v = PipFilter.check($("q").value, window.PIP_WORDS);
+    return v ? (T.r[v] || T.r._) : null;
+  }
+  function refresh(){
+    var n = [...$("q").value].length; $("count").textContent = n + "/280";
+    var e = $("q").value.trim() ? validate() : null;
+    show(e || "", !!e); $("send").disabled = !$("q").value.trim() || !!e;
+  }
+  $("q").addEventListener("input", refresh);
+  $("send").addEventListener("click", async function(){
+    if ($("hp").value) return;
+    var e = validate(); if (e) { show(e, true); return; }
+    $("send").disabled = true; $("send").textContent = T.sending;
+    try { await rpc("pip_send", {p_handle: handle, p_body: $("q").value.trim()});
+      $("form").hidden = true; $("done").hidden = false; $("doneText").textContent = T.done; show("");
+      if (cfg.appStoreURL) { $("getApp").href = cfg.appStoreURL; $("getApp").textContent = T.getapp; $("getApp").hidden = false; }
+      var b = document.createElement("button"); b.textContent = T.another; b.onclick = function(){ $("q").value=""; $("done").hidden=true; $("form").hidden=false; refresh(); $("send").textContent=T.send; b.remove(); }; $("done").appendChild(b);
+    } catch (err) {
+      var m = (err.message||""); show(/rate/.test(m) ? T.rate : /unknown/.test(m) ? T.unknown : T.fail, true);
+      $("send").textContent = T.send; refresh();
+    }
+  });
+  (async function init(){
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) { $("title").textContent = "Pip Ask"; show(T.unknown, true); return; }
+    if (!cfg.url) { $("title").textContent = "Pip Ask"; show(T.unavailable, true); return; }
+    try { var name = await rpc("pip_profile", {p_handle: handle});
+      if (!name) { $("title").textContent = "Pip Ask"; show(T.unknown, true); return; }
+      $("title").textContent = T.ask + name; document.title = "Pip Ask · " + name; $("form").hidden = false;
+    } catch (e) { $("title").textContent = "Pip Ask"; show(T.unavailable, true); }
+  })();
+})();
+</script></main></body></html>
